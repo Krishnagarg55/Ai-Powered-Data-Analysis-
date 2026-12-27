@@ -1,0 +1,95 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Krishna's AI</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;700&family=Fraunces:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#3b2a24;--mute:#856f65;--line:#eadbc8;--a:#c4533c;--g:linear-gradient(110deg,#ffb59a,#f98b88)}
+*{box-sizing:border-box}body{margin:0;background:#f7efe2;color:var(--ink);font:15px/1.55 'DM Sans',system-ui,sans-serif;display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
+h1,h2,.kpi b{font-family:Fraunces,Georgia,serif}
+header{background:#fffaf3;border-right:1px solid var(--line);padding:26px 16px;position:sticky;top:0;height:100vh}h1{margin:0;font-size:28px;color:var(--a)}h2{font-size:19px;margin:0 0 12px}small{color:var(--mute)}
+nav{display:grid;gap:6px;margin-top:28px}
+button,select,input{font:inherit;padding:10px 15px;border:1px solid var(--line);border-radius:12px;background:#fffdf9;color:var(--ink)}
+button{cursor:pointer}nav button{text-align:left;border:0;background:none}button:hover{filter:brightness(.97)}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--a)}
+nav button[aria-selected=true],.p{background:var(--g);color:#3b1710;border:0;font-weight:700}
+main{padding:26px 32px;max-width:1200px;width:100%}section{display:none}section.on{display:block}
+.hero{background:var(--g);border-radius:24px;padding:28px 32px;margin-bottom:18px}.hero h2{font-size:32px;margin:0 0 14px}
+.flow{display:flex;flex-wrap:wrap;gap:8px}.flow span{background:#fffaf3;border-radius:30px;padding:6px 18px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.card{background:#fffaf3;border:1px solid var(--line);border-radius:20px;padding:20px;margin-bottom:14px;overflow-x:auto;min-width:0}
+.kpi b{display:block;font-size:36px;color:var(--a)}
+.drop{display:block;border:2px dashed var(--a);background:#fff1e8;border-radius:18px;padding:56px;text-align:center;cursor:pointer}
+table{width:100%;border-collapse:collapse}th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}th{background:#fdeadd}
+.row{display:flex;gap:10px;flex-wrap:wrap}#q{flex:1;min-width:220px}#msg{color:var(--a);font-weight:700}
+@media(max-width:760px){body{display:block}header{position:static;height:auto}nav{display:flex;flex-wrap:wrap;margin-top:12px}main{padding:16px}.two{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<header><h1>Krishna's AI</h1><small>Data pipeline and intelligence</small><nav id="nav"></nav></header>
+<main>
+<div id="msg" role="status"></div>
+<section><div class="hero"><h2>From raw CSV to answers</h2><div class="flow"><span>Ingest</span><span>Clean</span><span>Analyse</span><span>Ask AI</span></div></div><div class="grid" id="kpis"></div>
+ <div class="two">
+ <div class="card"><h2>Data explorer</h2><div class="row">Group by <select id="group"></select> Total of <select id="metric"></select></div><canvas id="canvas" height="200"></canvas></div>
+ <div class="card"><h2>Data completeness</h2><canvas id="donut"></canvas></div></div>
+ <div class="card"><h2>Recent activity</h2><div id="feed"></div></div></section>
+<section><div class="card"><h2>Upload a CSV file</h2><label class="drop" id="drop">Drag and drop a CSV file here, or click to choose<input id="file" type="file" accept=".csv,.tsv,.txt" hidden></label></div></section>
+<section><div class="card"><h2>1. Remove columns</h2><p>Tick the columns you want to delete.</p><div class="row" id="cols"></div><p><button class="p" id="remove">Remove ticked columns</button></p></div><div class="card"><h2>2. Fill missing values</h2><p>Tick the columns to fill. Numbers use median or mean, text becomes “Unknown”.</p><div class="row" id="fills"></div><p><select id="method"><option value="median">Median</option><option value="mean">Mean</option></select> <button class="p" id="fill">Fill ticked columns</button></p></div><div class="card"><h2>Schema and quality</h2><p><a href="/api/download" download><button class="p">Download clean CSV</button></a></p><div id="schema"></div></div><div class="card"><h2>Preview</h2><div id="preview"></div></div></section>
+<section><div class="card"><h2>Ask your data</h2><div class="row"><input id="q" placeholder="Example: top 10 products by sales"><button class="p" id="ask">Ask AI agent</button></div><pre id="sql" style="white-space:pre-wrap"></pre><div id="result"></div></div></section>
+<section><div class="card"><h2>Load history</h2><div id="history"></div></div></section>
+</main>
+<script>
+const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const table=(h,r)=>'<table><tr>'+h.map(x=>`<th>${esc(x)}</th>`).join('')+'</tr>'+r.map(a=>'<tr>'+a.map(x=>`<td>${esc(x)}</td>`).join('')+'</tr>').join('')+'</table>';
+const names=['Dashboard','Data ingestion','Data processing','AI analytics','Pipeline monitor'];
+let S,chart,donut;
+function show(i){document.querySelectorAll('section').forEach((s,j)=>s.classList.toggle('on',i==j));[...$('#nav').children].forEach((b,j)=>b.setAttribute('aria-selected',i==j))}
+names.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>show(i);$('#nav').append(b)});show(0);
+async function api(url,opt){const r=await fetch(url,opt).catch(()=>{throw Error('The server is not running. Start it (see README), then open http://127.0.0.1:8000')}),j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.detail||'Server error');return j}
+async function refresh(){
+ S=await api('/api/summary');
+ const ok=S.logs.filter(l=>l[5]=='Success').length;
+ $('#kpis').innerHTML=[['Rows',S.rows.toLocaleString()],['Columns',S.schema.length],['Loads',S.logs.length],['Success rate',S.logs.length?Math.round(ok/S.logs.length*100)+'%':'No loads']].map(([a,b])=>`<div class="card kpi"><small>${a}</small><b>${b}</b></div>`).join('');
+ const o=S.schema.map(c=>`<option>${esc(c.name)}</option>`).join('');
+ $('#group').innerHTML=o;$('#metric').innerHTML='<option value="">Row count</option>'+o;
+ const t=S.schema.find(c=>c.type=='VARCHAR');if(t)$('#group').value=t.name;
+ const boxes=L=>L.map(c=>`<label><input type="checkbox" value="${esc(c.name)}"> ${esc(c.name)}${c.missing?` (${c.missing} missing)`:''}</label>`).join('');
+ $('#cols').innerHTML=boxes(S.schema);$('#fills').innerHTML=boxes(S.schema);
+ $('#schema').innerHTML=table(['Column','Type','Missing'],S.schema.map(c=>[c.name,c.type,c.missing]));
+ $('#preview').innerHTML=table(S.schema.map(c=>c.name),S.preview);
+ $('#feed').innerHTML=S.logs.slice(0,5).map(l=>`<p><b>${esc(l[0])}</b> ${esc(l[5])}, ${l[3].toLocaleString()} rows <small>${esc(l[1])}</small></p>`).join('')||'Upload a file to begin.';
+ $('#history').innerHTML=table(['File','Time','Read','Loaded','Seconds','Status','Note'],S.logs);
+ const miss=S.schema.reduce((a,c)=>a+c.missing,0);
+ if(window.Chart){donut?.destroy();donut=new Chart($('#donut'),{type:'doughnut',data:{labels:['Filled cells','Missing cells'],datasets:[{data:[S.rows*S.schema.length-miss,miss],backgroundColor:['#f4978e','#e8cfa9']}]},options:{maintainAspectRatio:true,aspectRatio:2,cutout:'68%'}})}
+ draw();
+}
+async function draw(){
+ if(!S.schema.length||!window.Chart)return;
+ const d=await api('/api/chart?'+new URLSearchParams({group:$('#group').value,metric:$('#metric').value}));
+ chart?.destroy();
+ chart=new Chart($('#canvas'),{type:'bar',data:{labels:d.map(x=>x[0]),datasets:[{label:$('#metric').value||'Rows',data:d.map(x=>x[1]),backgroundColor:'#f4978e',borderRadius:8}]}});
+}
+async function upload(f){
+ if(!f)return;const body=new FormData();body.append('file',f);$('#msg').textContent='Loading '+f.name+'. Large files can take a while.';
+ try{const r=await api('/api/upload',{method:'POST',body});$('#msg').textContent=r.rows.toLocaleString()+' rows loaded';show(0)}catch(e){$('#msg').textContent=e.message}
+ $('#file').value='';refresh();
+}
+$('#file').onchange=e=>upload(e.target.files[0]);
+document.ondragover=e=>e.preventDefault();
+document.ondrop=e=>{e.preventDefault();upload(e.dataTransfer.files[0])};
+async function clean(key,box){
+ const picked=[...document.querySelectorAll(box+' input:checked')].map(x=>x.value);
+ if(!picked.length){$('#msg').textContent='Tick at least one column first';return}
+ $('#msg').textContent='Working…';
+ try{await api('/api/clean',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({[key]:picked,method:$('#method').value})});await refresh();$('#msg').textContent=key=='drop'?'Columns removed':'Missing values filled'}
+ catch(e){$('#msg').textContent=e.message}
+}
+$('#remove').onclick=()=>clean('drop','#cols');
+$('#fill').onclick=()=>clean('fill','#fills');
+$('#group').onchange=$('#metric').onchange=draw;
+$('#ask').onclick=async()=>{
+ $('#sql').textContent='Working…';$('#result').innerHTML='';
+ try{const r=await api('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:$('#q').value})});$('#sql').textContent=r.sql;$('#result').innerHTML=table(r.columns,r.rows)}
+ catch(e){$('#sql').textContent=e.message}
+};
+if(location.protocol=='file:')$('#msg').textContent='Do not open this file directly. Run start.bat (Windows) or start.sh (Mac), then use http://127.0.0.1:8000';
+else refresh().catch(e=>$('#msg').textContent=e.message);
+</script></body></html>
